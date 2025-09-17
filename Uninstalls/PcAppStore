@@ -1,0 +1,56 @@
+1) Try Winget first (cleanest)
+
+winget list "PC App Store"
+# If it shows a match:
+winget uninstall --exact --silent "PC App Store"
+
+
+
+2) Use the app’s own UninstallString from the registry
+
+$app = "PC App Store"
+$keys = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*",
+        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
+
+$entry = Get-ItemProperty $keys | Where-Object { $_.DisplayName -like "*$app*" } | Select-Object -First 1
+if ($entry) {
+  $cmd = $entry.UninstallString
+  # Some uninstall strings need splitting into exe + args:
+  if ($cmd -match '^"?(?<exe>[^"]+\.exe)"?\s*(?<args>.*)$') {
+    Start-Process -FilePath $matches.exe -ArgumentList $matches.args,"/S","/quiet","/qn" -Wait
+  } else {
+    & $cmd /S /quiet /qn
+  }
+} else {
+  Write-Host "Not found in Uninstall registry."
+}
+
+
+
+3) If it has a local uninstaller (common for Baidu/Tencent)
+
+# Search for typical uninstallers and run silently
+$paths = @("C:\Program Files", "C:\Program Files (x86)")
+Get-ChildItem $paths -Recurse -Filter "unins*.exe" -ErrorAction SilentlyContinue |
+  Where-Object { $_.FullName -match "PC|App|Store|Baidu|Tencent|AppStore" } |
+  Select-Object -First 1 -Expand FullName | ForEach-Object {
+    Start-Process -FilePath $_ -ArgumentList "/S","/silent","/verysilent" -Wait
+  }
+
+
+
+4) Last-resort legacy WMIC (deprecated, may not be present)
+
+wmic product where "name like 'PC App Store%%'" call uninstall /nointeractive
+
+Notes
+
+Run PowerShell as Administrator.
+
+Silent switches vary; /S, /silent, /verysilent, /quiet, or /qn cover most installers.
+
+If the app name differs (e.g., “Baidu PC App Store” or “Tencent App Store”), replace the search string accordingly.
+
+If this is the Microsoft Store itself (unlikely from your phrasing), don’t remove it unless you really mean to. That would be:
+
+Get-AppxPackage Microsoft.WindowsStore | Remove-AppxPackage
